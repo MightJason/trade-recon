@@ -1,0 +1,18 @@
+{
+  "internal_trades": 5000,
+  "custodian_confirmations": 5021,
+  "matched_by_reference": 4878,
+  "matched_by_economics": 100,
+  "clean_match_rate": 0.9744,
+  "total_breaks": 150,
+  "breaks_by_type": {
+    "missing_internally": 22,
+    "missing_at_custodian": 22,
+    "quantity_mismatch": 22,
+    "side_mismatch": 21,
+    "duplicate_at_custodian": 21,
+    "settle_date_mismatch": 21,
+    "price_mismatch": 21
+  },
+  "notional_at_risk": 112130452.34
+}
