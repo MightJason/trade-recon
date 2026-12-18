@@ -69,7 +69,7 @@ def render_html(result: ReconResult, summary: dict) -> str:
  @media (max-width: 720px) {{ .tiles {{ grid-template-columns: repeat(2, 1fr); }} .bar-row {{ grid-template-columns: 130px 1fr 32px; }} }}
 </style></head><body><div class="wrap">
 <h1>Trade reconciliation report</h1>
-<div class="sub">Internal booking system vs. custodian confirmations · generated {datetime.now():%Y-%m-%d %H:%M}</div>
+<div class="sub">Internal booking system vs. custodian confirmations, generated {datetime.now():%Y-%m-%d %H:%M}</div>
 <div class="tiles">
  <div class="tile"><div class="v">{summary['internal_trades']:,}</div><div class="k">Internal trades</div></div>
  <div class="tile"><div class="v">{summary['clean_match_rate']:.1%}</div><div class="k">Clean match rate</div></div>
@@ -77,7 +77,7 @@ def render_html(result: ReconResult, summary: dict) -> str:
  <div class="tile"><div class="v">${summary['notional_at_risk']:,.0f}</div><div class="k">Notional at risk</div></div>
 </div>
 <div class="card"><h2>Breaks by type</h2>{bars or "<p>No breaks. Everything reconciles.</p>"}
-<p style="color:#5d6673;font-size:12.5px;margin:10px 0 0">{summary['matched_by_reference']:,} matched by reference ·
+<p style="color:#5d6673;font-size:12.5px;margin:10px 0 0">{summary['matched_by_reference']:,} matched by reference,
 {summary['matched_by_economics']:,} matched on economics (ISIN, side, quantity, trade date) because the confirmation had no reference.</p></div>
 <div class="card"><h2>Break detail (highest severity and exposure first)</h2><div class="scroll"><table>
 <thead><tr><th>Severity</th><th>Type</th><th>Trade</th><th>ISIN</th><th>Ours</th><th>Theirs</th><th>Exposure</th></tr></thead>

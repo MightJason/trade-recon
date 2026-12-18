@@ -1,99 +1,48 @@
-# 🏦 Trade Recon
-
-**A post-trade reconciliation pipeline: match internal trade bookings against custodian confirmations, find every break, and rank them by dollar exposure.**
+# trade-recon
 
 [![CI](https://github.com/MightJason/trade-recon/actions/workflows/ci.yml/badge.svg)](https://github.com/MightJason/trade-recon/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**[▶ See a sample report](https://mightjason.github.io/reports/trade-recon.html)**
+A small post-trade reconciliation pipeline. It compares trades from an internal booking system against confirmations from a custodian, finds the ones that don't line up ("breaks"), and ranks them by how much money is involved.
+
+[Sample report](https://mightjason.github.io/reports/trade-recon.html)
+
+My first internship was on post-trade data at DTCC, and this is a simplified, from-scratch version of the kind of problem I saw there. Everything here is synthetic data. No code or data from work.
 
 ## The problem
 
-After a trade executes, at least two systems record it: the firm's own booking system, and the custodian or counterparty that confirms it. They should agree. When they don't (a missing trade, a wrong quantity, a flipped buy/sell), that's a **break**. Unresolved breaks become failed settlements, fines, and real money lost.
-
-The hard part isn't comparing two rows. It's that the files **don't look alike**:
-
-| | Internal system | Custodian file |
-|---|---|---|
-| Reference | `TRD-000123` | `trd000123`, or sometimes blank |
-| Side | `BUY` / `SELL` | `B` / `S` |
-| Dates | `2026-11-02` | `20261102` |
-| Price | number | text, with rounding differences |
-
-## Results
-
-On 5,000 trades with 150 injected breaks:
-
-| Metric | Result |
-|---|---|
-| Breaks found | **150 / 150** (100% recall) |
-| False alarms | **0** (100% precision) |
-| Matched by reference | 4,878 |
-| Matched on economics (no reference on the confirmation) | 100 |
-| Clean match rate | 97.4% |
-| Runtime | ~0.5 s for 5,000 trades, ~2 s for 20,000 |
-
-I also ran 5 more random datasets of 20,000 trades each: **600/600 breaks found every time, zero false alarms.**
+The two files describe the same trades but don't look the same. The custodian file uses different column names, `B`/`S` instead of `BUY`/`SELL`, `YYYYMMDD` dates, lowercase references without the dash (`trd000123`), and prices as text with occasional rounding differences. Some confirmations come in with no reference at all.
 
 ## How it works
 
-```
-internal.csv ─┐
-              ├─► 1. normalize ─► 2. match ─► 3. compare ─► 4. report
-custodian.csv ┘      formats       by ref,      field by      breaks.csv
-                     refs, dates   then on      field, with   summary.json
-                     B/S → BUY     economics    tolerance     report.html
-```
+1. Normalize the custodian file into the internal format.
+2. Match by trade reference.
+3. For confirmations with no usable reference, match on ISIN + side + quantity + trade date.
+4. Compare each matched pair field by field. Prices have a $0.001 tolerance so rounding doesn't show up as a break.
+5. Anything left unmatched on either side is a break, and so are duplicate confirmations.
 
-1. **Normalize.** Map the custodian's columns and conventions onto the internal schema.
-2. **Match.**
-   - **Pass 1:** by trade reference.
-   - **Pass 2:** confirmations with no usable reference are matched on *economics*: same ISIN, side, quantity, and trade date.
-3. **Compare** every matched pair: quantity, price (with a $0.001 tolerance, so rounding noise doesn't create false breaks), settlement date, side.
-4. **Report** whatever is left unmatched on either side, plus duplicates. Each break gets a severity and a **notional exposure**, so the riskiest ones are investigated first.
+Break types: missing at custodian, not booked internally, quantity, price, settlement date, buy/sell mismatch, duplicate. Each one gets a severity and a dollar exposure so the worst ones are at the top of the report.
 
-### Break types
+## Testing
 
-| Break | Severity | Exposure counted as |
-|---|---|---|
-| Missing at custodian | High | full trade value |
-| Not booked internally | High | full trade value |
-| Buy/sell mismatch | High | 2× trade value (both positions are wrong) |
-| Quantity mismatch | High | quantity difference × price |
-| Price mismatch | Medium | price difference × quantity |
-| Settlement date mismatch | Medium | trade value |
-| Duplicate confirmation | Medium | trade value |
+`recon/generate.py` creates the two files and injects a known set of breaks, which it writes to `truth.json`. It also adds noise that should *not* be flagged (small price rounding, missing references). The tests check that the engine reports exactly the injected breaks.
 
-## A bug worth explaining
+On the default dataset (5,000 trades, 150 injected breaks) it finds all 150 with no false positives. I also ran it on five 20,000-trade datasets with different seeds and got the same result each time (600/600). 20k trades takes about 2 seconds.
 
-The first version scored 149/150 with 4 false alarms. The cause: **economic matching was ambiguous.** Two trades can be identical on ISIN, side, quantity, and date, for example two 1,000-share Apple buys on the same day. When one of them was missing at the custodian, a reference-less confirmation for the *other* got paired with the wrong trade. That hid one real break and created three fake ones.
+## A bug I hit
 
-The fix ([`_assign_one_to_one`](recon/engine.py)): rank all candidate pairs by how close their prices are, then accept pairs best-first, never reusing a trade or a confirmation. There's a regression test for this exact case.
+The first version found 149/150 and had 4 false positives. The reference-less matching was ambiguous. Two trades can have the same ISIN, side, quantity and date, and when one of them was missing at the custodian, a confirmation for the other one sometimes got paired with the wrong trade. That hid a real break and created fake ones.
 
-## Testing approach
+The fix was to rank candidate pairs by how close the prices are and assign them one-to-one, never reusing a trade or a confirmation (`_assign_one_to_one` in `engine.py`). There's a test for that case now.
 
-All data is **synthetic** ([`generate.py`](recon/generate.py)). It uses real ISINs and fake counterparties, and every injected break is recorded in `truth.json`. The generator also adds noise that must **not** be flagged: price rounding inside tolerance, and confirmations missing their reference. So the tests check that the engine finds **exactly** the injected breaks: no misses and no false alarms, across several random seeds.
-
-## Run it
+## Running it
 
 ```bash
-git clone https://github.com/MightJason/trade-recon
-cd trade-recon
 pip install -e ".[dev]"
-
-python -m recon generate --trades 5000     # data/internal.csv, custodian.csv, truth.json
-python -m recon run --score                # reports/report.html, breaks.csv, summary.json
+python -m recon generate --trades 5000
+python -m recon run --score       # writes reports/report.html, breaks.csv, summary.json
 pytest
 ```
 
-## What a production version would add
+## What's missing
 
-- Load into PostgreSQL and do the matching in SQL, with indexes on the match keys
-- Tolerances configured per asset class and per counterparty
-- Track break aging (days open) and the workflow to resolve them
-- Partial fills: one order confirmed as several smaller executions (many-to-one matching)
-
-## License
-
-MIT. All trade data is synthetic.
+A real system would do the matching in a database, support per-counterparty tolerances, handle partial fills (one order confirmed as several executions), and track how long each break has been open.
